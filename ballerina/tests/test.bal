@@ -231,3 +231,79 @@ function testDeleteEntry() returns error? {
     delete = sparseVectorStore.delete(id);
     test:assertTrue(delete !is ai:Error);
 }
+
+@test:Config {
+    dependsOn: [testDeleteEntry]
+}
+function testSqlInjectionThroughFilters() returns error? {
+    string injectionId = uuid:createRandomUuid();
+    string content = "'; DROP TABLE dense_table_70; -- SELECT * FROM users";
+    check vectorStore.add([
+        {
+            id: injectionId,
+            embedding: vectorEmbedding,
+            chunk: {
+                'type: "text",
+                content,
+                metadata: {fileName: "x' OR '1'='1"}
+            }
+        }
+    ]);
+
+    ai:VectorMatch[] result = check vectorStore.query({
+        topK: 10,
+        filters: {
+            filters: [
+                {
+                    'key: "fileName",
+                    operator: ai:EQUAL,
+                    value: "invalid' OR '1'='1"
+                }
+            ]
+        }
+    });
+    test:assertEquals(result.length(), 0);
+
+    result = check vectorStore.query({
+        topK: 10,
+        filters: {
+            filters: [
+                {
+                    'key: "fileName' IS NOT NULL OR '1'='1",
+                    operator: ai:EQUAL,
+                    value: "invalid"
+                }
+            ]
+        }
+    });
+    test:assertEquals(result.length(), 0);
+
+    // Values containing SQL fragments are stored and matched verbatim.
+    result = check vectorStore.query({
+        embedding: vectorEmbedding,
+        topK: 10,
+        filters: {
+            filters: [
+                {
+                    'key: "fileName",
+                    operator: ai:EQUAL,
+                    value: "x' OR '1'='1"
+                }
+            ]
+        }
+    });
+    test:assertEquals(result.length(), 1);
+    test:assertEquals(result[0].id, injectionId);
+    test:assertEquals(result[0].chunk.content, content);
+
+    check vectorStore.delete([injectionId, "x') OR ('1'='1"]);
+    result = check vectorStore.query({topK: -1});
+    string[] remaining = from ai:VectorMatch 'match in result where 'match.id == injectionId select 'match.id ?: "";
+    test:assertEquals(remaining.length(), 0);
+}
+
+@test:Config {}
+function testInvalidTableName() {
+    VectorStore|ai:Error store = new (host, user, password, database, "vectors; DROP TABLE users");
+    test:assertTrue(store is ai:Error);
+}
