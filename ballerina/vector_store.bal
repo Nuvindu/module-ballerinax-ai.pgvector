@@ -78,34 +78,35 @@ public isolated class VectorStore {
             if entries.length() == 0 {
                 return;
             }
-            string[] valuesClauses = [];
+            EntryColumns denseEntries = {};
+            EntryColumns sparseEntries = {};
             foreach ai:VectorEntry item in entries.cloneReadOnly() {
                 ai:Embedding embedding = item.embedding;
                 string embeddings = embedding is ai:SparseVector ?
                     serializeSparseEmbedding(embedding, self.vectorDimension) : embedding.toJsonString();
-                string embeddingType = embedding is ai:SparseVector ? "sparsevec" : "vector";
-                string? id = item.id;
+                string id = item.id ?: uuid:createRandomUuid();
                 map<anydata> metadata = item.chunk.metadata !is () ? check item.chunk.metadata.cloneWithType() : {};
                 metadata["type"] = item.chunk.'type;
-
-                string valuesClause = string `(
-                    '${id !is () ? sanitizeValue(id) : uuid:createRandomUuid()}',
-                    '${embeddings.toString()}'::${embeddingType},
-                    '${sanitizeValue(item.chunk.content.toString())}',
-                    '${sanitizeValue(metadata.toJsonString())}'
-                )`;
-                valuesClauses.push(valuesClause);
+                EntryColumns columns = embedding is ai:SparseVector ? sparseEntries : denseEntries;
+                columns.ids.push(id);
+                columns.embeddings.push(embeddings);
+                columns.contents.push(item.chunk.content.toString());
+                columns.metadata.push(metadata.toJsonString());
             }
-            string query = string `
-                INSERT INTO ${sanitizeValue(self.tableName)} (
-                    id,
-                    embedding,
-                    content,
-                    metadata
-                ) VALUES ${string:'join(", ", ...valuesClauses)}`;
-            sql:ParameterizedQuery parameterizedQuery = ``;
-            parameterizedQuery.strings = [query];
-            _ = check self.dbClient->execute(parameterizedQuery);
+            // Each column is sent as a single array parameter, which keeps the insert to one statement
+            // without hitting the bind parameter limit for large batches.
+            string columnType = self.embeddingType == ai:SPARSE ? "sparsevec" : "vector";
+            sql:ParameterizedQuery[] selects = [];
+            if denseEntries.ids.length() > 0 {
+                selects.push(unnestEntries(denseEntries, "vector", columnType));
+            }
+            if sparseEntries.ids.length() > 0 {
+                selects.push(unnestEntries(sparseEntries, "sparsevec", columnType));
+            }
+            sql:ParameterizedQuery query = sql:queryConcat(
+                rawQuery(string `INSERT INTO ${sanitizeValue(self.tableName)} (id, embedding, content, metadata) `),
+                joinQueries(selects, " UNION ALL "));
+            _ = check self.dbClient->execute(query);
             return;
         } on fail error err {
             return error("failed to add entries to the vector store", err);

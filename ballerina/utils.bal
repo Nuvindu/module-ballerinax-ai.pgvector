@@ -91,6 +91,18 @@ isolated function generateFilter(ai:MetadataFilters|ai:MetadataFilter node) retu
     return sql:queryConcat(`(`, joinQueries(filters, condition), `)`);
 }
 
+isolated function unnestEntries(EntryColumns columns, string embeddingType, string columnType)
+        returns sql:ParameterizedQuery {
+    string[] ids = columns.ids;
+    string[] embeddings = columns.embeddings;
+    string[] contents = columns.contents;
+    string[] metadata = columns.metadata;
+    return sql:queryConcat(
+        rawQuery(string `SELECT id, embedding::${embeddingType}::${columnType}, content, metadata::jsonb `),
+        `FROM unnest(${ids}::varchar[], ${embeddings}::text[], ${contents}::text[], ${metadata}::text[])
+            AS entries(id, embedding, content, metadata)`);
+}
+
 // Joins the queries in a single pass, since repeated `sql:queryConcat` calls copy the whole query each time.
 isolated function joinQueries(sql:ParameterizedQuery[] queries, string separator) returns sql:ParameterizedQuery {
     string[] strings = [""];
