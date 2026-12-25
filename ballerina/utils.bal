@@ -16,6 +16,7 @@
 
 import ballerina/ai;
 import ballerina/lang.regexp;
+import ballerina/sql;
 
 isolated function deserializeSparseEmbedding(string embedding, int dimension) returns ai:SparseVector|error {
     int? indexOf = embedding.indexOf("}");
@@ -65,50 +66,53 @@ isolated function generateOperator(ai:MetadataFilterOperator operator) returns s
     }
 }
 
-isolated function generateValue(anydata value) returns string {
-    if value is string {
-        return string `'${value}'`;
-    }
-    return string `'${value.toString()}'::jsonb`;
-}
-
-isolated function generateFilter(ai:MetadataFilters|ai:MetadataFilter node) returns string {
+isolated function generateFilter(ai:MetadataFilters|ai:MetadataFilter node) returns sql:ParameterizedQuery? {
     if node is ai:MetadataFilter {
-        string operator = generateOperator(node.operator);
+        sql:ParameterizedQuery operator = rawQuery(string ` ${generateOperator(node.operator)} `);
+        string key = node.key;
         json value = node.value;
         if value is string {
-            return string `metadata->>'${node.key}' ${operator} '${value}'`;
-        } else {
-            return string `metadata->'${node.key}' ${operator} '${value.toString()}'::jsonb`;
+            return sql:queryConcat(`metadata->>${key}`, operator, `${value}`);
         }
+        string jsonValue = value.toJsonString();
+        return sql:queryConcat(`metadata->${key}`, operator, `${jsonValue}::jsonb`);
     }
-    string condition = string ` ${node.condition.toString().toUpperAscii()} `;
-    string[] filters = [];
-    (ai:MetadataFilters|ai:MetadataFilter)[] children = node.filters;
-    foreach (ai:MetadataFilters|ai:MetadataFilter) child in children {
-        string expression = generateFilter(child);
-        if expression.length() > 0 {
+    sql:ParameterizedQuery[] filters = [];
+    foreach ai:MetadataFilters|ai:MetadataFilter child in node.filters {
+        sql:ParameterizedQuery? expression = generateFilter(child);
+        if expression !is () {
             filters.push(expression);
         }
     }
     if filters.length() == 0 {
-        return "";
+        return;
     }
-    if filters.length() == 1 {
-        return filters[0];
-    }
-    return combineElements(filters, condition);
+    string condition = string ` ${node.condition.toString().toUpperAscii()} `;
+    return sql:queryConcat(`(`, joinQueries(filters, condition), `)`);
 }
 
-isolated function combineElements(string[] filters, string condition) returns string {
-    string combined = "";
-    foreach string filter in filters {
-        combined += filter;
-        if filter != filters[filters.length() - 1] {
-            combined += condition;
-        }
+// Joins the queries in a single pass, since repeated `sql:queryConcat` calls copy the whole query each time.
+isolated function joinQueries(sql:ParameterizedQuery[] queries, string separator) returns sql:ParameterizedQuery {
+    string[] strings = [""];
+    sql:Value[] insertions = [];
+    foreach int i in 0 ..< queries.length() {
+        sql:ParameterizedQuery query = queries[i];
+        int last = strings.length() - 1;
+        strings[last] = strings[last] + (i == 0 ? "" : separator) + query.strings[0];
+        strings.push(...query.strings.slice(1));
+        insertions.push(...query.insertions);
     }
-    return combined;
+    sql:ParameterizedQuery result = ``;
+    result.strings = strings.cloneReadOnly();
+    result.insertions = insertions;
+    return result;
+}
+
+// Creates a query from a trusted SQL fragment. Never pass user-controlled values to this function.
+isolated function rawQuery(string query) returns sql:ParameterizedQuery {
+    sql:ParameterizedQuery parameterizedQuery = ``;
+    parameterizedQuery.strings = [query];
+    return parameterizedQuery;
 }
 
 isolated function sanitizeValue(string value) returns string {

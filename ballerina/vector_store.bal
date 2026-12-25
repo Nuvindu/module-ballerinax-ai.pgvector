@@ -145,72 +145,31 @@ public isolated class VectorStore {
             ai:VectorMatch[] matches = [];
             ai:Embedding? embedding = query.cloneReadOnly().embedding;
             ai:MetadataFilters? filters = query.cloneReadOnly().filters;
-            string queryValue = "";
-            if embedding is () && filters is () {
-                queryValue = string `
-                        SELECT
-                            id::text AS id,
-                            embedding::text AS embedding,
-                            content::text AS content,
-                            metadata::json AS metadata
-                        FROM ${sanitizeValue(self.tableName)}
-                        ${query.topK > -1 ? string `LIMIT ${query.topK}` : ""};
-                    `;
-            } else if embedding is () && filters !is () {
-                string filterQuery = generateFilter(filters);
-                queryValue = string `
-                    SELECT
-                        id::text AS id,
-                        embedding::text AS embedding,
-                        content::text AS content,
-                        metadata::json AS metadata
-                    FROM ${sanitizeValue(self.tableName)}
-                    WHERE ${filterQuery}
-                    ${query.topK > -1 ? string `LIMIT ${query.topK}` : ""};
-                `;
+            sql:ParameterizedQuery? filterQuery = filters !is () ? generateFilter(filters) : ();
+            sql:ParameterizedQuery whereClause = filterQuery !is () ? sql:queryConcat(` WHERE `, filterQuery) : ``;
+            sql:ParameterizedQuery limitClause = query.topK > -1 ? ` LIMIT ${query.topK}` : ``;
+            sql:ParameterizedQuery columns = `
+                id::text AS id,
+                embedding::text AS embedding,
+                content::text AS content,
+                metadata::json AS metadata`;
+            sql:ParameterizedQuery queryValue;
+            if embedding is () {
+                queryValue = sql:queryConcat(
+                    `SELECT `, columns, rawQuery(string ` FROM ${sanitizeValue(self.tableName)}`), whereClause, limitClause);
             } else {
                 string embeddings = embedding is ai:SparseVector ?
                     serializeSparseEmbedding(embedding, self.vectorDimension) : embedding.toJsonString();
-                string embeddingType = embedding is ai:SparseVector ? "sparsevec" : "vector";
-                string filterQuery = filters !is () ? generateFilter(filters) : "";
-                string baseWhereClause = string `similarity IS NOT NULL AND NOT similarity = 'NaN'::float`;
-                string innerFilterClause = filterQuery != "" ? string `AND ${filterQuery}` : "";
-                queryValue = string `
-                    ${embedding is ai:SparseVector ?
-                    string `
-                            SELECT *
-                            FROM (
-                                SELECT
-                                    id::text AS id,
-                                    embedding::text AS embedding,
-                                    content::text AS content,
-                                    metadata::json AS metadata,
-                                    (1 - (embedding ${self.similarityMetric} '${embeddings}'::${embeddingType})) AS similarity
-                                FROM ${sanitizeValue(self.tableName)}
-                                ${innerFilterClause}
-                            ) t
-                            WHERE ${baseWhereClause}
-                            ORDER BY similarity DESC
-                            LIMIT ${query.topK};` :
-                    string `
-                            SELECT
-                                id::text AS id,
-                                embedding::text AS embedding,
-                                content::text AS content,
-                                metadata::json AS metadata,
-                                (1 - (embedding ${self.similarityMetric} '${embeddings}'::${embeddingType})) AS similarity
-                            FROM ${sanitizeValue(self.tableName)}
-                            WHERE
-                                (1 - (embedding ${self.similarityMetric} '${embeddings}'::vector)) IS NOT NULL AND NOT
-                                ((1 - (embedding ${self.similarityMetric} '${embeddings}'::vector)) = 'NaN'::float)
-                                ${innerFilterClause}
-                            ORDER BY similarity DESC
-                            LIMIT ${query.topK};`
-                    }`;
+                sql:ParameterizedQuery queryEmbedding = embedding is ai:SparseVector ?
+                    `${embeddings}::sparsevec` : `${embeddings}::vector`;
+                queryValue = sql:queryConcat(
+                    `SELECT * FROM (SELECT `, columns,
+                    rawQuery(string `, (1 - (embedding ${self.similarityMetric} `), queryEmbedding, `)) AS similarity`,
+                    rawQuery(string ` FROM ${sanitizeValue(self.tableName)}`), whereClause,
+                    `) t WHERE similarity IS NOT NULL AND NOT similarity = 'NaN'::float ORDER BY similarity DESC`,
+                    limitClause);
             }
-            sql:ParameterizedQuery parameterizedQuery = ``;
-            parameterizedQuery.strings = [queryValue];
-            stream<SearchResult, sql:Error?> resultStream = self.dbClient->query(parameterizedQuery);
+            stream<SearchResult, sql:Error?> resultStream = self.dbClient->query(queryValue);
             check from SearchResult item in resultStream
                 do {
                     json? metaJson = item["metadata"];
