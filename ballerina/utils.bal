@@ -127,12 +127,9 @@ isolated function rawQuery(string query) returns sql:ParameterizedQuery {
     return parameterizedQuery;
 }
 
-isolated function sanitizeValue(string value) returns string {
-    string sanitizedValue = regexp:replaceAll(re `'`, value, "''");
-    regexp:RegExp[] identifiers = [re `;`, re `--`, re `/\*`, re `\*/`, 
-        re `DROP`, re `DELETE`, re `INSERT`, re `UPDATE`, re `CREATE`, re `ALTER`, re `EXEC`, re `UNION`, re `SELECT`];
-    foreach regexp:RegExp identifier in identifiers {
-        sanitizedValue = regexp:replaceAll(identifier, sanitizedValue, "");
+isolated function validateTableName(string tableName) returns error? {
+    if !re `[A-Za-z_][A-Za-z0-9_]*`.isFullMatch(tableName) {
+        return error(string `invalid table name '${tableName}': only letters, digits and underscores are allowed, ` +
+            "and it must not start with a digit");
     }
-    return sanitizedValue;
 }

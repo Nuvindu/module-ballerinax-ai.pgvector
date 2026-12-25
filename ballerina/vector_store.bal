@@ -55,6 +55,7 @@ public isolated class VectorStore {
             @display {label: "Properties to configure connection pool"} sql:ConnectionPool connectionPool = {}, 
             @display {label: "Configurations for the vector store"} Configuration configs = {}) returns ai:Error? {
         do {
+            check validateTableName(tableName);
             self.dbClient = check new (host, user, password, database, port, options, connectionPool);
             self.vectorDimension = configs.vectorDimension;
             self.embeddingType = configs.embeddingType;
@@ -104,7 +105,7 @@ public isolated class VectorStore {
                 selects.push(unnestEntries(sparseEntries, "sparsevec", columnType));
             }
             sql:ParameterizedQuery query = sql:queryConcat(
-                rawQuery(string `INSERT INTO ${sanitizeValue(self.tableName)} (id, embedding, content, metadata) `),
+                rawQuery(string `INSERT INTO ${self.tableName} (id, embedding, content, metadata) `),
                 joinQueries(selects, " UNION ALL "));
             _ = check self.dbClient->execute(query);
             return;
@@ -157,7 +158,7 @@ public isolated class VectorStore {
             sql:ParameterizedQuery queryValue;
             if embedding is () {
                 queryValue = sql:queryConcat(
-                    `SELECT `, columns, rawQuery(string ` FROM ${sanitizeValue(self.tableName)}`), whereClause, limitClause);
+                    `SELECT `, columns, rawQuery(string ` FROM ${self.tableName}`), whereClause, limitClause);
             } else {
                 string embeddings = embedding is ai:SparseVector ?
                     serializeSparseEmbedding(embedding, self.vectorDimension) : embedding.toJsonString();
@@ -166,7 +167,7 @@ public isolated class VectorStore {
                 queryValue = sql:queryConcat(
                     `SELECT * FROM (SELECT `, columns,
                     rawQuery(string `, (1 - (embedding ${self.similarityMetric} `), queryEmbedding, `)) AS similarity`,
-                    rawQuery(string ` FROM ${sanitizeValue(self.tableName)}`), whereClause,
+                    rawQuery(string ` FROM ${self.tableName}`), whereClause,
                     `) t WHERE similarity IS NOT NULL AND NOT similarity = 'NaN'::float ORDER BY similarity DESC`,
                     limitClause);
             }
@@ -202,7 +203,7 @@ public isolated class VectorStore {
 
         sql:ParameterizedQuery parameterizedQuery = ``;
         string query = string `
-            CREATE TABLE IF NOT EXISTS ${sanitizeValue(tableName)} (
+            CREATE TABLE IF NOT EXISTS ${tableName} (
                 id VARCHAR PRIMARY KEY,
                 content TEXT,
                 embedding ${self.embeddingType == ai:SPARSE ? "sparsevec" : "vector"}(${self.vectorDimension}),
@@ -213,8 +214,8 @@ public isolated class VectorStore {
 
         string opClass = self.embeddingType == ai:SPARSE ? "sparsevec_cosine_ops" : "vector_cosine_ops";
         query = string `
-            CREATE INDEX IF NOT EXISTS ${sanitizeValue(tableName)}_embedding_idx
-            ON ${sanitizeValue(tableName)}
+            CREATE INDEX IF NOT EXISTS ${tableName}_embedding_idx
+            ON ${tableName}
             USING hnsw (embedding ${opClass});
         `;
         parameterizedQuery.strings = [query];
