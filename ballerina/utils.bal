@@ -55,20 +55,33 @@ isolated function serializeSparseEmbedding(ai:SparseVector embedding, int dimens
     return vector;
 }
 
-isolated function generateOperator(ai:MetadataFilterOperator operator) returns string {
+isolated function generateOperator(ai:MetadataFilterOperator operator) returns string|ai:Error {
     match operator {
         ai:EQUAL => {
             return "=";
         }
-        _ => {
-            return operator;
+        ai:NOT_EQUAL => {
+            return "!=";
+        }
+        ai:GREATER_THAN => {
+            return ">";
+        }
+        ai:LESS_THAN => {
+            return "<";
+        }
+        ai:GREATER_THAN_OR_EQUAL => {
+            return ">=";
+        }
+        ai:LESS_THAN_OR_EQUAL => {
+            return "<=";
         }
     }
+    return error ai:Error(string `unsupported metadata filter operator '${operator}'`);
 }
 
 isolated function generateFilter(ai:MetadataFilters|ai:MetadataFilter node) returns sql:ParameterizedQuery|ai:Error {
     if node is ai:MetadataFilter {
-        sql:ParameterizedQuery operator = rawQuery(string ` ${generateOperator(node.operator)} `);
+        sql:ParameterizedQuery operator = rawQuery(string ` ${check generateOperator(node.operator)} `);
         string key = node.key;
         json value = node.value;
         if value is string {

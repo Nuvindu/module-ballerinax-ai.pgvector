@@ -321,3 +321,26 @@ function testQueryWithEmptyFilterGroups() {
         test:assertTrue(vectorStore.query({embedding: vectorEmbedding, topK: 10, filters}) is ai:Error);
     }
 }
+
+@test:Config {}
+function testQueryWithUnsupportedOperators() {
+    ai:MetadataFilterOperator[] unsupportedOperators = [ai:IN, ai:NOT_IN];
+    foreach ai:MetadataFilterOperator operator in unsupportedOperators {
+        ai:VectorMatch[]|ai:Error result = vectorStore.query({
+            topK: 10,
+            filters: {
+                filters: [
+                    {
+                        'key: "fileName",
+                        operator,
+                        value: [fileName]
+                    }
+                ]
+            }
+        });
+        if result !is ai:Error {
+            test:assertFail(string `expected an error for the '${operator}' operator`);
+        }
+        test:assertTrue((result.cause() ?: result).message().startsWith("unsupported metadata filter operator"));
+    }
+}
