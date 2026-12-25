@@ -328,6 +328,40 @@ function testInvalidTableName() {
 }
 
 @test:Config {}
+function testQueryEntriesWithSparseEmbeddingAndFilters() returns error? {
+    string matchingId = uuid:createRandomUuid();
+    string otherId = uuid:createRandomUuid();
+    check sparseVectorStore.add([
+        {
+            id: matchingId,
+            embedding: {indices: [0, 2], values: [1.0, 2.0]},
+            chunk: {'type: "text", content: "This is a matching chunk", metadata: {"group": matchingId}}
+        },
+        {
+            id: otherId,
+            embedding: {indices: [0, 2], values: [1.0, 2.0]},
+            chunk: {'type: "text", content: "This is another chunk", metadata: {"group": otherId}}
+        }
+    ]);
+    ai:VectorMatch[]|ai:Error result = sparseVectorStore.query({
+        embedding: {indices: [0, 2], values: [1.0, 2.0]},
+        topK: 10,
+        filters: {
+            filters: [
+                {
+                    'key: "group",
+                    operator: ai:EQUAL,
+                    value: matchingId
+                }
+            ]
+        }
+    });
+    check sparseVectorStore.delete([matchingId, otherId]);
+    ai:VectorMatch[] matches = check result;
+    test:assertEquals(from ai:VectorMatch 'match in matches select 'match.id, [matchingId]);
+}
+
+@test:Config {}
 function testQueryWithEmptyFilterGroups() {
     ai:MetadataFilters[] emptyGroups = [
         {filters: []},
