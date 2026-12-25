@@ -120,13 +120,13 @@ public isolated class VectorStore {
     # + return - Returns an `ai:Error` if the operation fails, otherwise returns nil
     public isolated function delete(string|string[] ids) returns ai:Error? {
         lock {
-            string query = ids is string ?
-                string `DELETE FROM ${self.tableName} WHERE id = '${sanitizeValue(ids)}'` :
-                string `DELETE FROM ${self.tableName} WHERE id IN 
-                    ('${sanitizeValue(string:'join("','", ...ids.cloneReadOnly()))}')`;
-            sql:ParameterizedQuery parameterizedQuery = ``;
-            parameterizedQuery.strings = [query];
-            _ = check self.dbClient->execute(parameterizedQuery);
+            string[] idList = ids is string[] ? ids.cloneReadOnly() : [ids];
+            if idList.length() == 0 {
+                return;
+            }
+            sql:ParameterizedQuery query = sql:queryConcat(
+                rawQuery(string `DELETE FROM ${self.tableName} WHERE id = ANY(`), `${idList}::varchar[])`);
+            _ = check self.dbClient->execute(query);
         } on fail error err {
             return error("failed to delete entry from the vector store", err);
         }
