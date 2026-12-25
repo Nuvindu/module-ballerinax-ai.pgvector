@@ -296,10 +296,23 @@ function testSqlInjectionThroughFilters() returns error? {
     test:assertEquals(result[0].id, injectionId);
     test:assertEquals(result[0].chunk.content, content);
 
+    string unrelatedId = uuid:createRandomUuid();
+    check vectorStore.add([
+        {
+            id: unrelatedId,
+            embedding: vectorEmbedding,
+            chunk: {
+                'type: "text",
+                content: "This is an unrelated chunk"
+            }
+        }
+    ]);
     check vectorStore.delete([injectionId, "x') OR ('1'='1"]);
     result = check vectorStore.query({topK: -1});
-    string[] remaining = from ai:VectorMatch 'match in result where 'match.id == injectionId select 'match.id ?: "";
-    test:assertEquals(remaining.length(), 0);
+    string?[] remaining = from ai:VectorMatch 'match in result select 'match.id;
+    test:assertTrue(remaining.indexOf(injectionId) is (), "the injected row was not deleted");
+    test:assertTrue(remaining.indexOf(unrelatedId) !is (), "an unrelated row was deleted");
+    check vectorStore.delete(unrelatedId);
 }
 
 @test:Config {}
