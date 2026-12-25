@@ -307,3 +307,17 @@ function testInvalidTableName() {
     VectorStore|ai:Error store = new (host, user, password, database, "vectors; DROP TABLE users");
     test:assertTrue(store is ai:Error);
 }
+
+@test:Config {}
+function testQueryWithEmptyFilterGroups() {
+    ai:MetadataFilters[] emptyGroups = [
+        {filters: []},
+        {condition: ai:OR, filters: []},
+        {filters: [{condition: ai:OR, filters: []}]},
+        {filters: [{'key: "fileName", operator: ai:EQUAL, value: fileName}, {condition: ai:OR, filters: []}]}
+    ];
+    foreach ai:MetadataFilters filters in emptyGroups {
+        test:assertTrue(vectorStore.query({topK: 10, filters}) is ai:Error);
+        test:assertTrue(vectorStore.query({embedding: vectorEmbedding, topK: 10, filters}) is ai:Error);
+    }
+}

@@ -147,8 +147,8 @@ public isolated class VectorStore {
             ai:VectorMatch[] matches = [];
             ai:Embedding? embedding = query.cloneReadOnly().embedding;
             ai:MetadataFilters? filters = query.cloneReadOnly().filters;
-            sql:ParameterizedQuery? filterQuery = filters !is () ? generateFilter(filters) : ();
-            sql:ParameterizedQuery whereClause = filterQuery !is () ? sql:queryConcat(` WHERE `, filterQuery) : ``;
+            sql:ParameterizedQuery whereClause = filters !is () ?
+                sql:queryConcat(` WHERE `, check generateFilter(filters)) : ``;
             sql:ParameterizedQuery limitClause = query.topK > -1 ? ` LIMIT ${query.topK}` : ``;
             sql:ParameterizedQuery columns = `
                 id::text AS id,

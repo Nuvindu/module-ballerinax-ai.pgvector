@@ -66,7 +66,7 @@ isolated function generateOperator(ai:MetadataFilterOperator operator) returns s
     }
 }
 
-isolated function generateFilter(ai:MetadataFilters|ai:MetadataFilter node) returns sql:ParameterizedQuery? {
+isolated function generateFilter(ai:MetadataFilters|ai:MetadataFilter node) returns sql:ParameterizedQuery|ai:Error {
     if node is ai:MetadataFilter {
         sql:ParameterizedQuery operator = rawQuery(string ` ${generateOperator(node.operator)} `);
         string key = node.key;
@@ -77,15 +77,12 @@ isolated function generateFilter(ai:MetadataFilters|ai:MetadataFilter node) retu
         string jsonValue = value.toJsonString();
         return sql:queryConcat(`metadata->${key}`, operator, `${jsonValue}::jsonb`);
     }
+    if node.filters.length() == 0 {
+        return error ai:Error("metadata filter group must contain at least one filter");
+    }
     sql:ParameterizedQuery[] filters = [];
     foreach ai:MetadataFilters|ai:MetadataFilter child in node.filters {
-        sql:ParameterizedQuery? expression = generateFilter(child);
-        if expression !is () {
-            filters.push(expression);
-        }
-    }
-    if filters.length() == 0 {
-        return;
+        filters.push(check generateFilter(child));
     }
     string condition = string ` ${node.condition.toString().toUpperAscii()} `;
     return sql:queryConcat(`(`, joinQueries(filters, condition), `)`);
