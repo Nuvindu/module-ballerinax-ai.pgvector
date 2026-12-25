@@ -138,8 +138,9 @@ isolated function rawQuery(string query) returns sql:ParameterizedQuery {
 }
 
 isolated function validateTableName(string tableName) returns error? {
-    if !re `[A-Za-z_][A-Za-z0-9_]*`.isFullMatch(tableName) {
-        return error(string `invalid table name '${tableName}': only letters, digits and underscores are allowed, ` +
-            "and it must not start with a digit");
+    // PostgreSQL silently truncates identifiers longer than 63 bytes, which could make two stores share a table.
+    if !re `[A-Za-z_][A-Za-z0-9_]{0,62}`.isFullMatch(tableName) {
+        return error(string `invalid table name '${tableName}': use up to 63 letters, digits and underscores, ` +
+            "not starting with a digit");
     }
 }

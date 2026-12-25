@@ -39,7 +39,8 @@ public isolated class VectorStore {
     # + user - The username of the database
     # + password - The password of the database
     # + database - The name of the database
-    # + tableName - The name of the table
+    # + tableName - The name of the table. Names are not case-sensitive,
+    # so `MyTable` and `mytable` refer to the same table
     # + port - The port number of the database
     # + options - Additional set of configurations for the database
     # + connectionPool - Properties to configure connection pool

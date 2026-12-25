@@ -306,6 +306,12 @@ function testSqlInjectionThroughFilters() returns error? {
 function testInvalidTableName() {
     VectorStore|ai:Error store = new (host, user, password, database, "vectors; DROP TABLE users");
     test:assertTrue(store is ai:Error);
+
+    store = new (host, user, password, database, "taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    test:assertTrue(store is ai:Error);
+
+    store = new (host, user, password, database, "taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", configs = {vectorDimension: 3});
+    test:assertTrue(store !is ai:Error);
 }
 
 @test:Config {}
